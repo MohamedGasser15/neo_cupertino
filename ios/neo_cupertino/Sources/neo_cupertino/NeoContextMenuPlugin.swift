@@ -79,6 +79,9 @@ public final class NeoContextMenuPlugin: NSObject, FlutterPlugin {
     button.showsTouchWhenHighlighted = false
     button.adjustsImageWhenHighlighted = false
     button.showsMenuAsPrimaryAction = true
+    if #available(iOS 16.0, *) {
+      button.preferredMenuElementOrder = .fixed
+    }
     if let isDark = isDark {
       if #available(iOS 13.0, *) {
         button.overrideUserInterfaceStyle = isDark ? .dark : .light
@@ -92,14 +95,29 @@ public final class NeoContextMenuPlugin: NSObject, FlutterPlugin {
         self.cleanupAnchorButton()
       }
     }
-    button.menu = UIMenu(
-      title: "",
-      children: groups.map { group in
-        UIMenu(title: "", options: [.displayInline], children: group.map { item in
-          makeElement(from: item, instanceId: instanceId)
-        })
-      }
-    )
+    if #available(iOS 16.0, *) {
+      button.menu = UIMenu(
+        title: "",
+        children: groups.map { group in
+          UIMenu(
+            title: "",
+            options: [.displayInline],
+            children: group.map { item in
+              makeElement(from: item, instanceId: instanceId)
+            }
+          )
+        }
+      )
+    } else {
+      button.menu = UIMenu(
+        title: "",
+        children: groups.map { group in
+          UIMenu(title: "", options: [.displayInline], children: group.map { item in
+            makeElement(from: item, instanceId: instanceId)
+          })
+        }
+      )
+    }
 
     rootView.addSubview(button)
     anchorButton = button
@@ -227,6 +245,13 @@ private extension NeoContextMenuPlugin {
     case .submenu(let submenu):
       let image = submenu.iconImage ?? submenu.iconSystemName.flatMap { UIImage(systemName: $0) }
       let children = buildMenuElements(from: submenu.children, instanceId: instanceId)
+      if #available(iOS 16.0, *) {
+        return UIMenu(
+          title: submenu.title,
+          image: image,
+          children: children
+        )
+      }
       return UIMenu(title: submenu.title, image: image, children: children)
 
     case .divider:
@@ -241,7 +266,14 @@ private extension NeoContextMenuPlugin {
     }
 
     return groups.map { group in
-      UIMenu(
+      if #available(iOS 16.0, *) {
+        return UIMenu(
+          title: "",
+          options: [.displayInline],
+          children: group.map { makeElement(from: $0, instanceId: instanceId) }
+        )
+      }
+      return UIMenu(
         title: "",
         options: [.displayInline],
         children: group.map { makeElement(from: $0, instanceId: instanceId) }

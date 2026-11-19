@@ -16,6 +16,7 @@ class IosHoldContextMenu extends StatefulWidget {
   final BorderRadius? borderRadius;
   final Brightness? brightness;
   final bool? isDark;
+  final bool liftOnHold;
 
   const IosHoldContextMenu({
     super.key,
@@ -26,6 +27,7 @@ class IosHoldContextMenu extends StatefulWidget {
     this.borderRadius,
     this.brightness,
     this.isDark,
+    this.liftOnHold = false,
   });
 
   @override
@@ -33,12 +35,14 @@ class IosHoldContextMenu extends StatefulWidget {
 }
 
 class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
-  static const MethodChannel _iosHostChannel =
-      MethodChannel('neo_cupertino/context_menu_methods');
+  static const MethodChannel _iosHostChannel = MethodChannel(
+    'neo_cupertino/context_menu_methods',
+  );
 
   late final String _instanceId;
   late final MethodChannel _iosInstanceChannel;
   bool _isMenuOpen = false;
+  bool _isLifted = false;
   DateTime _lastOpenTime = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastDismissTime = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -74,6 +78,7 @@ class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
     if (call.method == 'onDismissed') {
       _isMenuOpen = false;
       _lastDismissTime = DateTime.now();
+      if (mounted && _isLifted) setState(() => _isLifted = false);
       return;
     }
 
@@ -83,6 +88,7 @@ class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
 
     _isMenuOpen = false;
     _lastDismissTime = DateTime.now();
+    if (mounted && _isLifted) setState(() => _isLifted = false);
 
     final Object? args = call.arguments;
     if (args is! Map<Object?, Object?>) {
@@ -130,6 +136,7 @@ class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
 
     _lastOpenTime = now;
     _isMenuOpen = true;
+    if (widget.liftOnHold) setState(() => _isLifted = true);
 
     final isDark = _resolveIsDark(context);
     final isRtl = Directionality.maybeOf(context) == TextDirection.rtl;
@@ -156,7 +163,13 @@ class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
     params['isDark'] = isDark;
     params['isRtl'] = isRtl;
 
-    await _iosHostChannel.invokeMethod<void>('showMenu', params);
+    try {
+      await _iosHostChannel.invokeMethod<void>('showMenu', params);
+    } catch (_) {
+      _isMenuOpen = false;
+      if (mounted && _isLifted) setState(() => _isLifted = false);
+      rethrow;
+    }
   }
 
   Future<Map<String, Object?>> _buildCreationParams() async {
@@ -215,7 +228,9 @@ class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
             enabled: item.enabled,
             child: Text(
               item.title,
-              style: item.destructive ? const TextStyle(color: Colors.red) : null,
+              style: item.destructive
+                  ? const TextStyle(color: Colors.red)
+                  : null,
             ),
           ),
         );
@@ -250,9 +265,9 @@ class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
       context: context,
       builder: (ctx) {
         return CupertinoTheme(
-          data: CupertinoTheme.of(ctx).copyWith(
-            brightness: isDark ? Brightness.dark : Brightness.light,
-          ),
+          data: CupertinoTheme.of(
+            ctx,
+          ).copyWith(brightness: isDark ? Brightness.dark : Brightness.light),
           child: CupertinoActionSheet(
             actions: [
               for (final item in widget.actions)
@@ -275,9 +290,7 @@ class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
             cancelButton: CupertinoActionSheetAction(
               onPressed: () => Navigator.of(ctx).pop(),
               isDefaultAction: true,
-              child: Text(
-                CupertinoLocalizations.of(ctx).cancelButtonLabel,
-              ),
+              child: Text(CupertinoLocalizations.of(ctx).cancelButtonLabel),
             ),
           ),
         );
@@ -345,7 +358,14 @@ class _IosHoldContextMenuState extends State<IosHoldContextMenu> {
           _showIosMenu();
         },
         borderRadius: widget.borderRadius,
-        child: widget.child,
+        child: widget.liftOnHold
+            ? AnimatedScale(
+                scale: _isLifted ? 1.045 : 1,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: widget.child,
+              )
+            : widget.child,
       ),
     );
   }
