@@ -211,8 +211,9 @@ class GlassContainer extends StatelessWidget {
   ///
   /// If null, inherits from parent [InheritedLiquidGlass] or defaults to
   /// [GlassQuality.standard], which uses the lightweight fragment shader.
-  /// This is 5-10x faster than BackdropFilter and works reliably in all
-  /// contexts, including scrollable lists.
+  /// This avoids the full premium shader pipeline and is intended for
+  /// interactive surfaces, including scrollable lists. Actual performance
+  /// depends on the device, backdrop area, and number of visible surfaces.
   ///
   /// Use [GlassQuality.premium] for full-pipeline shader with texture capture
   /// and chromatic aberration (Impeller only) in static layouts.

@@ -9,9 +9,9 @@
 ///   - `kIsWeb` → cap at `standard`
 ///   - Otherwise → proceed to Phase 2
 ///
-///   **Phase 2 — Warm-up benchmark** (first 180 measured frames ≈ 3 s at 60 fps):
+///   **Phase 2 — Warm-up benchmark** (90 skipped + 180 measured frames by default):
 ///   - Skips the first [GlassQualityAdapter.skipInitialFrames] frames (default
-///     60 ≈ 1 s) to let shader compilation and first-route transitions settle.
+///     90 ≈ 1.5 s at 60 fps) to let shader compilation and first-route transitions settle.
 ///   - Collects `rasterDuration` via [SchedulerBinding.addTimingsCallback]
 ///   - Computes the P75 raster time across the collected frames
 ///   - P75 < 20 ms  → remain at [GlassQuality.premium]

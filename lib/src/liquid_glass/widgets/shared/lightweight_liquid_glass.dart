@@ -42,7 +42,7 @@ RenderRepaintBoundary? _safeGetBoundary(GlobalKey? key) {
 /// scrollable lists and universal platform compatibility.
 ///
 /// This widget uses a custom fragment shader to achieve iOS 26 liquid glass
-/// aesthetics while being 5-10x faster than BackdropFilter-based approaches.
+/// aesthetics without the full premium shader and texture-capture pipeline.
 ///
 /// **Lightweight-Specific Parameters:**
 /// - [glowIntensity]: Interactive glow strength (0.0-1.0, button press feedback)

@@ -207,21 +207,22 @@ class LiquidGlassWidgets {
   ///
   /// - **Phase 1** (synchronous): forces `minimal` where shaders are
   ///   unsupported; caps at `standard` on web.
-  /// - **Phase 2** (~180 frames ≈ 3 s at 60 fps): measures real P75 raster
-  ///   durations and sets the initial quality tier.
+  /// - **Phase 2** (up to 270 frames by default): skips startup frames, then
+  ///   measures raster durations and selects a quality tier.
   /// - **Phase 3** (ongoing, near-zero overhead): degrades when P95 exceeds
-  ///   1.5× the frame budget for 3 consecutive windows; recovers when P95
+  ///   1.5× the frame budget for 2 consecutive windows; recovers when P95
   ///   drops below 0.6× budget for 10 consecutive windows.
   ///
-  /// **Experimental in 0.8.0** — Phase 2 thresholds (12 ms / 20 ms P75) are
-  /// based on reasoning, not yet validated across the full Android device
-  /// landscape. Enable this feature and report unexpected quality degradation
-  /// or promotion to help us tune the thresholds.
+  /// **Experimental** — Phase 2 thresholds (20 ms / 28 ms P75) are heuristics
+  /// and have not been calibrated across the full Android device landscape.
+  /// Validate startup and rendering on the devices you support.
   ///
   /// Acts as an app-wide *quality ceiling* — individual widgets with an
-  /// explicit `quality:` parameter are still capped by it. When no
-  /// [adaptiveConfig] is provided, the scope starts at [GlassQuality.standard]
-  /// to prevent jank during the warm-up window on mid-range devices.
+  /// explicit `quality:` parameter are still capped by it. With no
+  /// [adaptiveConfig], the scope starts at its `maxQuality` (premium by
+  /// default) while it measures performance. A non-null
+  /// `adaptiveConfig.initialQuality` restores a settled quality and skips
+  /// Phase 2; it does not configure a temporary warm-up quality.
   ///
   /// For per-screen control, use [GlassAdaptiveScope] directly in the tree.
 
@@ -229,7 +230,7 @@ class LiquidGlassWidgets {
   /// **`adaptiveConfig`** (optional)\
   /// Custom [GlassAdaptiveScopeConfig] for the root [GlassAdaptiveScope].
   /// Ignored when [adaptiveQuality] is `false`. Defaults to
-  /// `GlassAdaptiveScopeConfig(initialQuality: GlassQuality.standard)`.
+  /// `GlassAdaptiveScopeConfig()`.
   ///
   /// ### Scope nesting order (outermost → innermost → child)
   ///
@@ -275,14 +276,9 @@ class LiquidGlassWidgets {
     }
 
     if (adaptiveQuality) {
-      // When no adaptiveConfig is given: GlassAdaptiveScope.initState() seeds
-      // the first frame at GlassQuality.standard while Phase 2 benchmarks the
-      // device (~3 s). Phase 2 then promotes to `premium` if the device passes
-      // the warmup threshold — no caller config needed.
-      //
-      // When the caller provides adaptiveConfig: use their settings as-is.
-      // If initialQuality is null, Phase 2 still runs fresh and promotes/demotes
-      // from the conservative standard starting point.
+      // With no cached initialQuality, the scope starts at maxQuality while
+      // Phase 2 measures the device. A supplied initialQuality is treated as a
+      // restored settled value and skips Phase 2.
       final config = adaptiveConfig ?? const GlassAdaptiveScopeConfig();
 
       result = GlassAdaptiveScope(

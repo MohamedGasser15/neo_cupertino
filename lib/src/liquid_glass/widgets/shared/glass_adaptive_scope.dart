@@ -11,15 +11,15 @@
 //   broken shader drivers (ImageFilter.isShaderFilterSupported == false).
 //   Caps at standard on web (kIsWeb).
 //
-// Phase 2 — Warm-up benchmark (first 180 frames ≈ 3 s at 60 fps):
+// Phase 2 — Warm-up benchmark (90 skipped + 180 measured frames by default):
 //   Collects raster durations and computes P75 to estimate the device baseline.
-//   P75 < 20 ms  → promote to maxQuality (premium by default)
-//   P75 20-28 ms → step to standard
-//   P75 > 28 ms  → step to minimal
+//   P75 < warmupPremiumThresholdMs (20 ms by default) → maxQuality
+//   P75 <= warmupStandardThresholdMs (28 ms by default) → standard
+//   P75 > warmupStandardThresholdMs → minimal
 //
-//   All platforms (including Android) seed at maxQuality (premium by default).
-//   If a device genuinely cannot sustain premium performance, Phase 2 will
-//   demote it after the warm-up benchmark concludes.
+//   With no cached/explicit initialQuality, the scope starts at maxQuality.
+//   Supplying initialQuality restores a settled quality and skips warm-up.
+//   This API is experimental; validate startup cost on target devices.
 //
 // Phase 3 — Runtime hysteresis (ongoing, very low overhead):
 //   Degrades quality when P95 > targetFrameMs × 1.5 for 2 consecutive windows
@@ -247,9 +247,9 @@ class GlassAdaptiveDiagnostic {
 /// Bundles all [GlassAdaptiveScope] configuration into a single, portable
 /// value object.
 ///
-/// **Experimental** — this API is available in 0.8.0 for community feedback.
-/// Phase 2 timing thresholds (12 ms / 20 ms P75) have been validated by
-/// reasoning but not yet by broad real-device data. If you observe unexpected
+/// **Experimental** — this API is available for community feedback.
+/// Phase 2 defaults (20 ms / 28 ms P75) are conservative heuristics and have
+/// not been calibrated against broad real-device data. If you observe unexpected
 /// quality degradation or promotion, please file an issue with your device
 /// model, raster timings (from Flutter DevTools), and the quality tier you
 /// expected vs received.
@@ -262,7 +262,7 @@ class GlassAdaptiveDiagnostic {
 ///   const MyApp(),
 ///   adaptiveQuality: true,
 ///   adaptiveConfig: GlassAdaptiveScopeConfig(
-///     initialQuality: GlassQuality.standard, // earn your way up to premium
+///     initialQuality: GlassQuality.standard, // restore this tier and monitor
 ///     allowStepUp: true,
 ///   ),
 /// ));
@@ -305,15 +305,16 @@ class GlassAdaptiveScopeConfig {
   /// Defaults to [GlassQuality.premium].
   final GlassQuality maxQuality;
 
-  /// The quality to display before the warm-up benchmark completes.
-  /// When null (the default), the scope determines the best safe quality
-  /// (maxQuality on Apple, standard on Android).
+  /// A previously settled quality to restore on startup.
   ///
-  /// **Warning for Android**: Forcing this to [GlassQuality.premium] bypasses
-  /// the conservative seeding. While `LiquidGlassWidgets.initialize()` protects
-  /// against ANRs by pre-compiling the shaders, if you disable warm-up
-  /// (`warmUpMode: GlassWarmUpMode.never`), forcing premium on
-  /// frame 1 may cause a severe stutter or ANR on GLES-only Android devices.
+  /// When non-null, the adapter skips the warm-up benchmark and starts runtime
+  /// monitoring at this quality. When null (the default), the scope starts at
+  /// [maxQuality] and runs the warm-up benchmark. This option is useful for a
+  /// value restored from app preferences; it is not a warm-up starting tier.
+  ///
+  /// **Android note**: A non-null value skips warm-up. Avoid restoring
+  /// [GlassQuality.premium] on GLES-only devices if shader warm-up is disabled;
+  /// the first premium frame may stutter while the driver compiles shaders.
   final GlassQuality? initialQuality;
 
   /// The raster frame duration target in milliseconds. Defaults to `16` (60 fps).
@@ -406,7 +407,7 @@ class GlassAdaptiveScopeConfig {
 /// - **Broken/slow shader drivers** (Pixel 4a, Galaxy A22 class devices):
 ///   detected in Phase 1 (static probe) and capped immediately.
 /// - **Warm-up jank** ("wrong quality at startup"):
-///   resolved by Phase 2 benchmark over the first 180 frames.
+///   settled by Phase 2 after startup frames are skipped and 180 frames measured.
 /// - **Thermal throttling** ("fine at launch, janky after 10 minutes"):
 ///   detected and corrected by Phase 3 runtime hysteresis.
 ///
@@ -505,16 +506,13 @@ class GlassAdaptiveScope extends StatefulWidget {
   /// Within a single app process, [GlassQualityAdapter._sessionSettledQuality]
   /// also auto-skips Phase 2 on remounts — no extra code required.
   ///
-  /// If null, the scope will automatically determine the best starting quality:
-  /// - All platforms (including Android) default to [maxQuality] for an immediate
-  ///   premium experience (Best Foot Forward). If a device is too slow, Phase 2
-  ///   will demote it after the warmup.
+  /// When non-null, restores a settled quality and skips the warm-up benchmark.
+  /// When null, the scope starts at [maxQuality] and measures raster
+  /// performance before making a quality decision.
   ///
-  /// **Warning for Android**: Forcing this to [GlassQuality.premium] bypasses
-  /// the conservative seeding. While `LiquidGlassWidgets.initialize()` protects
-  /// against ANRs by pre-compiling the shaders, if you disable warm-up
-  /// (`warmUpMode: GlassWarmUpMode.never`), forcing premium on
-  /// frame 1 may cause a severe stutter or ANR on GLES-only Android devices.
+  /// **Android note**: A non-null value skips warm-up. Avoid restoring
+  /// [GlassQuality.premium] on GLES-only devices if shader warm-up is disabled;
+  /// the first premium frame may stutter while the driver compiles shaders.
   final GlassQuality? initialQuality;
 
   /// The raster frame duration target in milliseconds.

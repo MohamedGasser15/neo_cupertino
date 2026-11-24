@@ -13,7 +13,7 @@ enum GlassQuality {
   ///
   /// **Characteristics:**
   /// - Uses lightweight fragment shader
-  /// - 5-10x faster than BackdropFilter
+  /// - Avoids the full premium shader and texture-capture pipeline
   /// - Better visual quality than BackdropFilter
   /// - Works correctly during scrolling
   /// - Suitable for interactive widgets

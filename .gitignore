@@ -35,3 +35,7 @@ undecorated_symbol_map.json
 # Xcode
 xcuserdata/
 *.xcuserstate
+
+**/.dart_tool/
+**/build/
+**/.DS_Store
