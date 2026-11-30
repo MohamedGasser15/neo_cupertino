@@ -78,6 +78,31 @@ void main() async {
 
 ## 🛠 Usage Examples
 
+The [example app](example/lib/main.dart) shows all three glass quality tiers
+and a `GlassBackdropGroup` around adjacent controls. Run it with:
+
+```sh
+cd example
+flutter pub get
+flutter run
+```
+
+### Performance and compatibility
+
+- Use `GlassQuality.standard` for most interactive controls and glass in lists.
+- Reserve `GlassQuality.premium` for a small number of static focal surfaces.
+- Use `GlassQuality.minimal` for dense screens or as a shader-free fallback.
+- Group nearby, non-overlapping surfaces over the same backdrop with
+  `GlassBackdropGroup`; grouping overlapping glass changes what it can see.
+- `adaptiveQuality` is experimental. Its P75 thresholds are heuristics, and
+  enabling it starts at `maxQuality` while measuring. A non-null
+  `initialQuality` restores a settled tier and skips warm-up; it is not a
+  temporary warm-up setting. Check the behavior on the devices you support.
+
+The library preloads its shaders when `LiquidGlassWidgets.initialize()` is
+called. Keep shader-dependent premium glass out of dense scrolling content,
+and verify performance in profile mode on representative devices.
+
 ### 1. Native iOS Context Menu
 Open authentic iOS context menus on tap or long press:
 

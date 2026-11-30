@@ -1,0 +1,21 @@
+name: neo_cupertino_example
+description: Example app for the neo_cupertino package.
+publish_to: none
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  neo_cupertino:
+    path: ..
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
