@@ -49,6 +49,7 @@ class _SheetLayout extends StatelessWidget {
   final bool enableSaturationGlow;
   final bool suppressInteractionOnChildren;
   final VoidCallback? onDismiss;
+  final double stackProgress;
 
   const _SheetLayout({
     required this.interactionScale,
@@ -94,6 +95,7 @@ class _SheetLayout extends StatelessWidget {
     required this.enableSaturationGlow,
     required this.suppressInteractionOnChildren,
     this.onDismiss,
+    this.stackProgress = 0.0,
   });
 
   @override
@@ -118,7 +120,10 @@ class _SheetLayout extends StatelessWidget {
       right: right,
       bottom: effectiveBottom,
       height: effectiveHeight,
-      child: Listener(
+      child: Transform.scale(
+        scale: (1.0 - (0.045 * stackProgress)).clamp(0.88, 1.0),
+        alignment: Alignment.topCenter,
+        child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: onPointerDown,
         onPointerMove: onPointerMove,
@@ -329,6 +334,7 @@ class _SheetLayout extends StatelessWidget {
             );
           },
         ),
+      ),
       ),
     );
   }

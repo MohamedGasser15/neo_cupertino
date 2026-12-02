@@ -2,9 +2,89 @@ part of '../glass_modal_sheet.dart';
 
 class _GlassModalSheetState extends State<GlassModalSheet>
     with TickerProviderStateMixin, WidgetsBindingObserver {
+  // ── Global Stack Tracking ────────────────────────────────────────────────
+  static final List<_GlassModalSheetState> _activeSheetStack = [];
+  bool _isClosingFromStack = false;
+  Animation<double>? _routeAnimation;
+
+  int get _depthAbove {
+    final idx = _activeSheetStack.indexOf(this);
+    if (idx < 0) return 0;
+    return (_activeSheetStack.length - 1 - idx).clamp(0, 3);
+  }
+
+  void _notifyUnderlyingSheets() {
+    void updateAll() {
+      for (final sheet in List<_GlassModalSheetState>.from(_activeSheetStack)) {
+        if (sheet != this && sheet.mounted) {
+          sheet._refreshStackState();
+        }
+      }
+    }
+
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => updateAll());
+    } else {
+      updateAll();
+    }
+  }
+
+  void _scrubUnderlyingSheet(double topOpenFraction) {
+    if (_activeSheetStack.length < 2) return;
+    final idx = _activeSheetStack.indexOf(this);
+    if (idx <= 0) return;
+    final underlying = _activeSheetStack[idx - 1];
+    if (!underlying.mounted) return;
+    final baseDepth = (_activeSheetStack.length - 2 - (idx - 1)).clamp(0, 2);
+    underlying._stackController.value =
+        (baseDepth + topOpenFraction).clamp(0.0, 3.0);
+  }
+
+  void _markSheetClosing() {
+    if (_isClosingFromStack) return;
+    _isClosingFromStack = true;
+    if (_activeSheetStack.remove(this)) {
+      _notifyUnderlyingSheets();
+    }
+  }
+
+  void _rejoinSheetStack() {
+    if (!_isClosingFromStack || !mounted) return;
+    _isClosingFromStack = false;
+    if (!_activeSheetStack.contains(this)) {
+      _activeSheetStack.add(this);
+      _notifyUnderlyingSheets();
+    }
+  }
+
+  void _onRouteAnimationTick() {
+    final anim = _routeAnimation;
+    if (anim == null) return;
+    if (anim.status == AnimationStatus.reverse && anim.value <= 0.5) {
+      _markSheetClosing();
+    } else if (anim.status == AnimationStatus.forward && anim.value > 0.5) {
+      _rejoinSheetStack();
+    }
+  }
+
+  void _refreshStackState() {
+    if (!mounted) return;
+    final target = _depthAbove.toDouble();
+    if ((_stackController.value - target).abs() < 0.001) return;
+    final simulation = SpringSimulation(
+      const SpringDescription(mass: 1.0, stiffness: 320.0, damping: 36.0),
+      _stackController.value,
+      target,
+      0.0,
+    );
+    _stackController.animateWith(simulation);
+  }
+
   // ── Animation Controllers ─────────────────────────────────────────────────
   late AnimationController _animationController;
   late AnimationController _saturationController;
+  late AnimationController _stackController;
   late CurvedAnimation _saturationAnimation;
   final _progressNotifier = _ProgressNotifier();
 
@@ -76,6 +156,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _activeSheetStack.add(this);
+    _notifyUnderlyingSheets();
 
     // Mirror the coercion show() applies: if the caller passed an initialState
     // that isn't in the offered detents, snap to the nearest one that is.
@@ -94,6 +176,11 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     _animationController.addListener(_onPositionTick);
     _saturationController = AnimationController(
       duration: const Duration(milliseconds: 200),
+      vsync: this,
+    );
+    _stackController = AnimationController(
+      duration: const Duration(milliseconds: 200),
+      upperBound: 3.0,
       vsync: this,
     );
     _saturationAnimation = CurvedAnimation(
@@ -120,6 +207,12 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     if (stripFullSize != _stripFullSize) {
       _stripFullSize = stripFullSize;
       _geometry = _buildGeometry();
+    }
+    final routeAnim = ModalRoute.of(context)?.animation;
+    if (routeAnim != _routeAnimation) {
+      _routeAnimation?.removeListener(_onRouteAnimationTick);
+      _routeAnimation = routeAnim;
+      _routeAnimation?.addListener(_onRouteAnimationTick);
     }
   }
 
@@ -155,6 +248,9 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   @override
   void dispose() {
+    _routeAnimation?.removeListener(_onRouteAnimationTick);
+    _activeSheetStack.remove(this);
+    _notifyUnderlyingSheets();
     WidgetsBinding.instance.removeObserver(this);
     widget.controller?._detach(this);
     _animationController.removeListener(_onPositionTick);
@@ -162,6 +258,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     _progressNotifier.dispose();
     _saturationAnimation.dispose();
     _saturationController.dispose();
+    _stackController.dispose();
     _scrollController.dispose();
     _currentStateNotifier.dispose();
     super.dispose();
@@ -188,19 +285,39 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     }
   }
 
-  SheetGeometry _buildGeometry() => SheetGeometry(
-    mode: widget.mode,
-    halfSize: widget.halfSize,
-    fullSize: widget.fullSize ?? _stripFullSize,
-    peekSize: widget.peekSize,
-    enablePeek: SheetGeometry.resolvePeek(
-      detents: widget.detents,
+  SheetGeometry _buildGeometry() {
+    double? resolvedFullSize = widget.fullSize ?? _stripFullSize;
+    double resolvedHalfSize = widget.halfSize;
+    final idx = _activeSheetStack.indexOf(this);
+    if (idx > 0) {
+      final parent = _activeSheetStack[idx - 1];
+      final parentFull = parent._geometry.fullSize;
+      final parentFraction = (parentFull != null && parentFull <= 1.0)
+          ? parentFull
+          : 0.90;
+      final maxAllowed = (parentFraction - 0.04).clamp(0.45, 0.90);
+      if (resolvedFullSize == null ||
+          (resolvedFullSize <= 1.0 && resolvedFullSize > maxAllowed)) {
+        resolvedFullSize = maxAllowed;
+      }
+      if (resolvedHalfSize <= 1.0 && resolvedHalfSize > maxAllowed) {
+        resolvedHalfSize = maxAllowed;
+      }
+    }
+    return SheetGeometry(
       mode: widget.mode,
-    ),
-    enableHalf: widget.detents.contains(GlassSheetDetent.medium),
-    enableFull: widget.detents.contains(GlassSheetDetent.large),
-    dismissible: widget.dismissible,
-  );
+      halfSize: resolvedHalfSize,
+      fullSize: resolvedFullSize,
+      peekSize: widget.peekSize,
+      enablePeek: SheetGeometry.resolvePeek(
+        detents: widget.detents,
+        mode: widget.mode,
+      ),
+      enableHalf: widget.detents.contains(GlassSheetDetent.medium),
+      enableFull: widget.detents.contains(GlassSheetDetent.large),
+      dismissible: widget.dismissible,
+    );
+  }
 
   /// Coerce [requested] to the nearest detent the sheet actually offers.
   ///
@@ -300,6 +417,22 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   /// sheet actually stopped.
   void _onPositionTick() {
     _currentPosition = _animationController.value;
+    if (mounted && _screenSize.height > 0 && !_isClosingFromStack) {
+      final minRestPos = _geometry.positionForState(
+        _geometry.minState,
+        _screenSize.height,
+      );
+      if (minRestPos > 0 && _currentPosition < minRestPos) {
+        final fraction = (_currentPosition / minRestPos).clamp(0.0, 1.0);
+        if (_gestureArena.phase != GesturePhase.idle) {
+          _scrubUnderlyingSheet(fraction);
+        } else if (fraction <= 0.5) {
+          _markSheetClosing();
+        }
+      } else if (_gestureArena.phase != GesturePhase.idle) {
+        _scrubUnderlyingSheet(1.0);
+      }
+    }
     _progressNotifier.notify();
   }
 
@@ -1048,6 +1181,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       animation: Listenable.merge([
         _animationController,
         _saturationController,
+        _stackController,
       ]),
       builder: (context, _) {
         final fullPos = _geometry.positionForState(
@@ -1157,6 +1291,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
               metrics.effectiveSettings.ambientStrength * metrics.glassOpacity,
         );
 
+        final stackT = _stackController.value;
+
         Widget result = _SheetLayout(
           interactionScale: metrics.interactionScale,
           enableInteractionGlow: widget.enableInteractionGlow,
@@ -1170,7 +1306,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           right: frameInsets?.right ?? metrics.hPad,
           effectiveBottom: metrics.effectiveBottom,
           effectiveHeight: metrics.effectiveHeight,
-          topRadius: metrics.topRadius,
+          topRadius: math.max(metrics.topRadius, stackT > 0.01 ? 28.0 : 0.0),
+          stackProgress: stackT,
           bottomRadius: metrics.bottomRadius,
           showDragIndicator: widget.showDragIndicator,
           dragIndicatorColor: widget.dragIndicatorColor,
